@@ -890,9 +890,18 @@ public class Game1 : Game
         }
     }
 
-    private MissionModifier RollMissionModifier()
+    private static MissionType GetMissionTypeForProgress(int missionsCompleted) => (missionsCompleted % 3) switch
     {
-        if (_currentMissionType == MissionType.BossHunt && _rng.NextDouble() < 0.35)
+        0 => MissionType.Assault,
+        1 => MissionType.HoldTheLine,
+        _ => MissionType.BossHunt
+    };
+
+    private int GetShipUpgradeCost() => 800 + ((int)_playerShip * 500);
+
+    private MissionModifier RollMissionModifier(MissionType missionType)
+    {
+        if (missionType == MissionType.BossHunt && _rng.NextDouble() < 0.45)
         {
             return MissionModifier.None;
         }
@@ -900,10 +909,10 @@ public class Game1 : Game
         return (MissionModifier)_rng.Next(0, 4);
     }
 
-    private MissionModifier GetNextMissionModifier()
+    private MissionModifier GetNextMissionModifier(MissionType missionType)
     {
         // Pre-compute next mission's modifier for display on strategic view
-        if (_currentMissionType == MissionType.BossHunt && _rng.NextDouble() < 0.35)
+        if (missionType == MissionType.BossHunt && _rng.NextDouble() < 0.45)
         {
             return MissionModifier.None;
         }
@@ -933,12 +942,12 @@ public class Game1 : Game
         _federationStrength = 100;
         _score = 0;
         _playerShields = GetShipStats(_playerShip).MaxShields;
-        _currentMissionType = MissionType.Assault;
+        _currentMissionType = GetMissionTypeForProgress(_missionsCompleted);
         _missionWeaponBonus = WeaponMode.Standard;
         _nextMissionWeaponBonus = WeaponMode.Standard;
         _nextMissionEnemyModifier = 0;
         _missionModifier = MissionModifier.None;
-        _nextMissionModifier = MissionModifier.None;
+        _nextMissionModifier = GetNextMissionModifier(_currentMissionType);
         _missionModifierTimer = 0f;
         _missionModifierSpawnTimer = 0f;
         _playerFireCooldown = 0f;
@@ -984,12 +993,7 @@ public class Game1 : Game
     private void StartMission()
     {
         var stats = GetShipStats(_playerShip);
-        _currentMissionType = (_missionsCompleted % 3) switch
-        {
-            0 => MissionType.Assault,
-            1 => MissionType.HoldTheLine,
-            _ => MissionType.BossHunt
-        };
+        _currentMissionType = GetMissionTypeForProgress(_missionsCompleted);
 
         _playerPos = new Vector2(ScreenWidth / 2f, ScreenHeight / 2f);
         _playerShields = stats.MaxShields;
@@ -1024,24 +1028,26 @@ public class Game1 : Game
         _playerInvincibleTimer = 0f;
         _bossPhaseTwo = false;
         _bossPhaseThree = false;
-        _missionModifier = RollMissionModifier();
-        _nextMissionModifier = GetNextMissionModifier();
+        _missionModifier = RollMissionModifier(_currentMissionType);
+        _nextMissionModifier = GetNextMissionModifier(GetMissionTypeForProgress(_missionsCompleted + 1));
         _missionModifierTimer = 0f;
         _missionModifierSpawnTimer = 0f;
 
-        int enemyCount = Math.Max(6, 10 + (_missionsCompleted * 4) + _rng.Next(0, 8) + _nextMissionEnemyModifier);
+        int missionTier = Math.Min(10, _missionsCompleted);
+        int enemyCount = Math.Clamp(8 + (missionTier * 3) + _rng.Next(0, 6) + _nextMissionEnemyModifier, 6, 44);
         _nextMissionEnemyModifier = 0;
 
-        GenerateAsteroidField(_missionsCompleted + 2, -1000, -100);
+        GenerateAsteroidField(Math.Min(20, _missionsCompleted + 3), -1000, -100);
 
         if (_currentMissionType == MissionType.BossHunt)
         {
+            int bossHealth = Math.Min(980, 420 + (_missionsCompleted * 55));
             _enemies.Add(new Enemy
             {
                 Position = new Vector2(400, -140),
                 Type = EnemyType.Dreadnought,
-                Health = 420 + (_missionsCompleted * 70),
-                MaxHealth = 420 + (_missionsCompleted * 70),
+                Health = bossHealth,
+                MaxHealth = bossHealth,
                 LeftPodHealth = 150,
                 RightPodHealth = 150,
                 EngineHealth = 200,
@@ -1050,7 +1056,8 @@ public class Game1 : Game
                 FireInterval = 0.45f
             });
 
-            for (int i = 0; i < Math.Min(8, 4 + _missionsCompleted); i++)
+            int escortCount = Math.Min(10, 4 + (missionTier / 2));
+            for (int i = 0; i < escortCount; i++)
             {
                 AddEnemyWaveUnit(EnemyType.Fighter, true);
             }
@@ -1079,7 +1086,9 @@ public class Game1 : Game
         int baseY = bossEscort ? _rng.Next(-420, -80) : _rng.Next(-1200, -100);
         int xMin = bossEscort ? 120 : 40;
         int xMax = bossEscort ? 680 : 760;
-        int health = type switch
+        int missionTier = Math.Min(12, _missionsCompleted);
+
+        int baseHealth = type switch
         {
             EnemyType.Interceptor => 26,
             EnemyType.Bomber => 42,
@@ -1087,13 +1096,24 @@ public class Game1 : Game
             _ => 20
         };
 
-        float fireInterval = type switch
+        int healthBonus = type switch
+        {
+            EnemyType.Bomber => missionTier * 3,
+            EnemyType.Interceptor => missionTier * 2,
+            EnemyType.Phantom => missionTier,
+            _ => missionTier * 2
+        };
+        int health = baseHealth + healthBonus;
+
+        float baseFireInterval = type switch
         {
             EnemyType.Interceptor => 1.0f,
             EnemyType.Bomber => 0.8f,
             EnemyType.Phantom => 2.0f,
             _ => 1.35f
         };
+
+        float fireInterval = Math.Max(0.45f, baseFireInterval - Math.Min(0.28f, missionTier * 0.02f));
 
         _enemies.Add(new Enemy
         {
@@ -1214,11 +1234,12 @@ public class Game1 : Game
             velocity = new Vector2(((float)_rng.NextDouble() * 2f - 1f) * 45f, 420f);
         }
 
+        int missionPressure = Math.Min(8, _missionsCompleted / 2);
         _enemyProjectiles.Add(new Projectile
         {
             Position = origin,
             Velocity = velocity,
-            Damage = enemy.IsBoss ? 30 : enemy.Type == EnemyType.Bomber ? 18 : 10,
+            Damage = (enemy.IsBoss ? 30 : enemy.Type == EnemyType.Bomber ? 18 : 10) + missionPressure,
             Radius = enemy.IsBoss ? 10f : 5f,
             IsEnemy = true
         });
@@ -1237,23 +1258,40 @@ public class Game1 : Game
 
     private void ApplyMissionReward(Keys rewardKey)
     {
+        int rewardScoreBoost = 150 + Math.Min(220, _missionsCompleted * 20);
         if (rewardKey == Keys.D1 || rewardKey == Keys.NumPad1)
         {
             _livesRemaining = Math.Min(5, _livesRemaining + 1);
             _federationStrength = Math.Min(100, _federationStrength + 15);
-            _score += 150;
+            _score += rewardScoreBoost;
         }
         else if (rewardKey == Keys.D2 || rewardKey == Keys.NumPad2)
         {
             _nextMissionWeaponBonus = WeaponMode.Spread;
-            _score += 300;
+            _score += rewardScoreBoost + 120;
         }
         else if (rewardKey == Keys.D3 || rewardKey == Keys.NumPad3)
         {
-            _nextMissionEnemyModifier -= 4;
-            _dominionStrength = Math.Max(0, _dominionStrength - 10);
-            _score += 200;
+            _nextMissionEnemyModifier -= 5;
+            _dominionStrength = Math.Max(0, _dominionStrength - 8);
+            _score += rewardScoreBoost + 60;
         }
+    }
+
+    private int CalculateMissionWarImpact()
+    {
+        int baseImpact = _currentMissionType switch
+        {
+            MissionType.BossHunt => 18,
+            MissionType.HoldTheLine => 11,
+            _ => 13
+        };
+
+        int killBonus = Math.Min(5, _missionShipsDestroyed / 10);
+        int escapePenalty = Math.Min(6, _missionShipsEscaped / 3);
+        int damagePenalty = Math.Min(4, _missionDamageTaken / 70);
+
+        return Math.Max(6, baseImpact + killBonus - escapePenalty - damagePenalty);
     }
 
     protected override void Update(GameTime gameTime)
@@ -1331,9 +1369,10 @@ public class Game1 : Game
             }
             if (kb.IsKeyDown(Keys.U) && !_previousKeyboardState.IsKeyDown(Keys.U))
             {
-                if (_score >= 1000 && (int)_playerShip < 6)
+                int upgradeCost = GetShipUpgradeCost();
+                if (_score >= upgradeCost && (int)_playerShip < 6)
                 {
-                    _score -= 1000;
+                    _score -= upgradeCost;
                     _playerShip++;
                 }
             }
@@ -1885,8 +1924,11 @@ public class Game1 : Game
                             ApplyMissionReward(Keys.D3);
                         }
 
-                        _dominionStrength -= 15;
+                        int warImpact = CalculateMissionWarImpact();
+                        _dominionStrength = Math.Max(0, _dominionStrength - warImpact);
+                        _score += 180 + (warImpact * 8) + (_missionShipsDestroyed * 4);
                         _missionsCompleted++;
+                        _nextMissionModifier = GetNextMissionModifier(GetMissionTypeForProgress(_missionsCompleted));
 
                         if (_dominionStrength <= 0)
                         {
@@ -1911,7 +1953,10 @@ public class Game1 : Game
                     if (_federationStrength <= 0 || _livesRemaining <= 0)
                         _currentState = GameState.GameOverDefeat;
                     else
+                    {
+                        _nextMissionModifier = GetNextMissionModifier(GetMissionTypeForProgress(_missionsCompleted));
                         _currentState = GameState.StrategicView;
+                    }
                 }
             }
         }
@@ -1951,8 +1996,10 @@ public class Game1 : Game
                     _spriteBatch.Draw(_pixel, new Rectangle((int)star.Position.X, (int)star.Position.Y, star.Size, star.Size), star.Color);
             }
 
+            MissionType upcomingMissionType = GetMissionTypeForProgress(_missionsCompleted);
+
             DrawText("STRATEGIC VIEW", 58, 24, Color.White, 4);
-            DrawText("NEXT MISSION " + GetMissionTypeLabel(_currentMissionType), 58, 60, Color.LightCyan, 3);
+            DrawText("NEXT MISSION " + GetMissionTypeLabel(upcomingMissionType), 58, 60, Color.LightCyan, 3);
 
             int midY = ScreenHeight / 2;
 
@@ -2062,7 +2109,7 @@ public class Game1 : Game
             DrawNumber(_score, 110, 15, Color.Yellow, 4);
 
             // Recommended Ship Class for Next Mission
-            ShipClass recommendedShip = _currentMissionType switch
+            ShipClass recommendedShip = upcomingMissionType switch
             {
                 MissionType.BossHunt => ShipClass.Galaxy,  // Heavy firepower
                 MissionType.HoldTheLine => ShipClass.Excelsior,  // Balanced defense
@@ -2082,7 +2129,8 @@ public class Game1 : Game
 
             if ((int)_playerShip < 6)
             {
-                DrawText("PRESS U TO UPGRADE SHIP 1000 SCORE", 490, ScreenHeight - 92, _score >= 1000 ? Color.Cyan : Color.Gray, 2);
+                int upgradeCost = GetShipUpgradeCost();
+                DrawText($"PRESS U TO UPGRADE SHIP {upgradeCost} SCORE", 490, ScreenHeight - 92, _score >= upgradeCost ? Color.Cyan : Color.Gray, 2);
             }
         }
         else if (_currentState == GameState.TacticalMission)
