@@ -450,7 +450,7 @@ public class Game1 : Game
         }
 
         try { _oberthTexture = Texture2D.FromFile(GraphicsDevice, "assets/ships/Oberth.png"); } catch { }
-        try { _constitutionTexture = Texture2D.FromFile(GraphicsDevice, "Assets/Ships/Consitution.png"); } catch { }
+        try { _constitutionTexture = Texture2D.FromFile(GraphicsDevice, "Assets/Ships/Constitution.png"); } catch { }
         try { _excelsiorTexture = Texture2D.FromFile(GraphicsDevice, "Assets/Ships/Excelsior.png"); } catch { }
         try { _jemHadarFighterTexture = Texture2D.FromFile(GraphicsDevice, "Assets/Ships/Vanguard.png"); } catch { }
         try { _jemHadarBattleshipTexture = Texture2D.FromFile(GraphicsDevice, "Assets/Ships/JemHadar_Battleship.png"); } catch { }
@@ -921,6 +921,64 @@ public class Game1 : Game
         achievement.Unlocked = true;
         _achievementPopupText = "ACHIEVEMENT " + achievement.Title;
         _achievementPopupTimer = 2.8f;
+    }
+
+    private void ResetCampaign()
+    {
+        _currentState = GameState.StrategicView;
+        _playerShip = ShipClass.Oberth;
+        _missionsCompleted = 0;
+        _livesRemaining = 3;
+        _dominionStrength = 100;
+        _federationStrength = 100;
+        _score = 0;
+        _playerShields = GetShipStats(_playerShip).MaxShields;
+        _currentMissionType = MissionType.Assault;
+        _missionWeaponBonus = WeaponMode.Standard;
+        _nextMissionWeaponBonus = WeaponMode.Standard;
+        _nextMissionEnemyModifier = 0;
+        _missionModifier = MissionModifier.None;
+        _nextMissionModifier = MissionModifier.None;
+        _missionModifierTimer = 0f;
+        _missionModifierSpawnTimer = 0f;
+        _playerFireCooldown = 0f;
+        _rapidFireTimer = 0f;
+        _comboTimer = 0f;
+        _comboMultiplier = 1;
+        _dashTimer = 0f;
+        _dashCooldown = 0f;
+        _phaserDuration = 0f;
+        _phaserCooldown = 0f;
+        _phaserTarget = null;
+        _playerInvincibleTimer = 0f;
+        _missionEnding = false;
+        _missionEndTimer = 0f;
+        _missionWon = false;
+        _reportTimer = 0f;
+        _missionShipsDestroyed = 0;
+        _missionShipsEscaped = 0;
+        _missionDamageTaken = 0;
+        _bossPhaseTwo = false;
+        _bossPhaseThree = false;
+        _screenShakeTimer = 0f;
+        _screenShakeMagnitude = 0f;
+        _cameraOffset = Vector2.Zero;
+        _achievementPopupTimer = 0f;
+        _achievementPopupText = null;
+        _playerPos = new Vector2(ScreenWidth / 2f, ScreenHeight / 2f);
+
+        _enemies.Clear();
+        _torpedoes.Clear();
+        _enemyProjectiles.Clear();
+        _explosions.Clear();
+        _powerUps.Clear();
+        _asteroids.Clear();
+        _wingmen.Clear();
+
+        foreach (var achievement in _achievements)
+        {
+            achievement.Unlocked = false;
+        }
     }
 
     private void StartMission()
@@ -1857,6 +1915,15 @@ public class Game1 : Game
                 }
             }
         }
+        else if (_currentState == GameState.GameOverVictory || _currentState == GameState.GameOverDefeat)
+        {
+            bool confirmPressed = (kb.IsKeyDown(Keys.Enter) && !_previousKeyboardState.IsKeyDown(Keys.Enter))
+                || (kb.IsKeyDown(Keys.Space) && !_previousKeyboardState.IsKeyDown(Keys.Space));
+            if (confirmPressed)
+            {
+                ResetCampaign();
+            }
+        }
 
         base.Update(gameTime);
         _previousKeyboardState = kb;
@@ -2395,12 +2462,14 @@ public class Game1 : Game
             _spriteBatch.Draw(_pixel, new Rectangle(170, 180, 460, 220), Color.DarkGreen * 0.95f);
             DrawText("VICTORY", 285, 230, Color.White, 6);
             DrawText("FEDERATION WINS THE WAR", 190, 300, Color.LightGreen, 3);
+            DrawText("PRESS ENTER OR SPACE FOR NEW CAMPAIGN", 180, 350, Color.White, 2);
         }
         else if (_currentState == GameState.GameOverDefeat)
         {
             _spriteBatch.Draw(_pixel, new Rectangle(170, 180, 460, 220), Color.DarkRed * 0.95f);
             DrawText("DEFEAT", 300, 230, Color.White, 6);
             DrawText("THE DOMINION PRESSES THE ADVANTAGE", 155, 300, Color.OrangeRed, 3);
+            DrawText("PRESS ENTER OR SPACE FOR NEW CAMPAIGN", 180, 350, Color.White, 2);
         }
 
         if (_achievementPopupTimer > 0f && !string.IsNullOrWhiteSpace(_achievementPopupText))
